@@ -450,6 +450,10 @@ func (s *CodeArtsGatewayService) ForwardAsChatCompletions(ctx context.Context, c
 	if err != nil {
 		return nil, fmt.Errorf("rewrite model: %w", err)
 	}
+	// 推理强度：与通用 CC 转发一致，从请求体解析（reasoning_effort / reasoning.effort），
+	// 并在仅带 thinking 开关时补默认 effort，写入 ForwardResult 供 usage_log 记录。
+	reasoningEffort := extractCCReasoningEffortFromBody(forwardBody, mappedModel)
+	reasoningEffort = ApplyThinkingEnabledFallback(reasoningEffort, forwardBody, mappedModel)
 
 	// 按需续期：STS 临近/已过期时先刷新。
 	s.ensureCodeArtsFresh(ctx, account, false)
@@ -509,12 +513,13 @@ func (s *CodeArtsGatewayService) ForwardAsChatCompletions(ctx context.Context, c
 			c.Writer.Flush()
 		}
 		return &ForwardResult{
-			Usage:         usage,
-			Model:         originalModel,
-			UpstreamModel: mappedModel,
-			Stream:        true,
-			Duration:      time.Since(startTime),
-			FirstTokenMs:  firstTokenMs,
+			Usage:           usage,
+			Model:           originalModel,
+			UpstreamModel:   mappedModel,
+			ReasoningEffort: reasoningEffort,
+			Stream:          true,
+			Duration:        time.Since(startTime),
+			FirstTokenMs:    firstTokenMs,
 		}, nil
 	}
 
@@ -529,11 +534,12 @@ func (s *CodeArtsGatewayService) ForwardAsChatCompletions(ctx context.Context, c
 	c.Data(http.StatusOK, "application/json; charset=utf-8", raw)
 	usage := mergeCodeArtsCCUsage(ClaudeUsage{}, raw)
 	return &ForwardResult{
-		Usage:         usage,
-		Model:         originalModel,
-		UpstreamModel: mappedModel,
-		Stream:        false,
-		Duration:      time.Since(startTime),
+		Usage:           usage,
+		Model:           originalModel,
+		UpstreamModel:   mappedModel,
+		ReasoningEffort: reasoningEffort,
+		Stream:          false,
+		Duration:        time.Since(startTime),
 	}, nil
 }
 
@@ -580,6 +586,10 @@ func (s *CodeArtsGatewayService) ForwardAsResponses(ctx context.Context, c *gin.
 	if err != nil {
 		return nil, fmt.Errorf("marshal chat completions request: %w", err)
 	}
+	// 推理强度：Responses 的 reasoning.effort 已在转换时写入 chatReq.reasoning_effort，
+	// 这里统一从转换后的 chat body 解析并补 thinking 开关的默认 effort。
+	reasoningEffort := extractCCReasoningEffortFromBody(chatBody, mappedModel)
+	reasoningEffort = ApplyThinkingEnabledFallback(reasoningEffort, chatBody, mappedModel)
 
 	// 按需续期：STS 临近/已过期时先刷新。
 	s.ensureCodeArtsFresh(ctx, account, false)
@@ -653,12 +663,13 @@ func (s *CodeArtsGatewayService) ForwardAsResponses(ctx context.Context, c *gin.
 			OutputTokens: state.Usage.OutputTokens,
 		}
 		return &ForwardResult{
-			Usage:         usage,
-			Model:         originalModel,
-			UpstreamModel: mappedModel,
-			Stream:        true,
-			Duration:      time.Since(startTime),
-			FirstTokenMs:  firstTokenMs,
+			Usage:           usage,
+			Model:           originalModel,
+			UpstreamModel:   mappedModel,
+			ReasoningEffort: reasoningEffort,
+			Stream:          true,
+			Duration:        time.Since(startTime),
+			FirstTokenMs:    firstTokenMs,
 		}, nil
 	}
 
@@ -683,11 +694,12 @@ func (s *CodeArtsGatewayService) ForwardAsResponses(ctx context.Context, c *gin.
 		usage.OutputTokens = ccResp.Usage.CompletionTokens
 	}
 	return &ForwardResult{
-		Usage:         usage,
-		Model:         originalModel,
-		UpstreamModel: mappedModel,
-		Stream:        false,
-		Duration:      time.Since(startTime),
+		Usage:           usage,
+		Model:           originalModel,
+		UpstreamModel:   mappedModel,
+		ReasoningEffort: reasoningEffort,
+		Stream:          false,
+		Duration:        time.Since(startTime),
 	}, nil
 }
 
