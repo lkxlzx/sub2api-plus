@@ -60,6 +60,9 @@ func RegisterAdminRoutes(
 		// Antigravity OAuth
 		registerAntigravityOAuthRoutes(admin, h)
 
+		// CodeArts（华为云码道）OAuth
+		registerCodeArtsOAuthRoutes(admin, h)
+
 		// Grok OAuth
 		registerGrokOAuthRoutes(admin, h)
 
@@ -489,6 +492,17 @@ func registerAntigravityOAuthRoutes(admin *gin.RouterGroup, h *handler.Handlers)
 		antigravity.POST("/oauth/auth-url", h.Admin.AntigravityOAuth.GenerateAuthURL)
 		antigravity.POST("/oauth/exchange-code", h.Admin.AntigravityOAuth.ExchangeCode)
 		antigravity.POST("/oauth/refresh-token", h.Admin.AntigravityOAuth.RefreshToken)
+	}
+}
+
+func registerCodeArtsOAuthRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
+	codearts := admin.Group("/codearts")
+	{
+		codearts.POST("/oauth/auth-url", h.Admin.CodeArtsOAuth.GenerateAuthURL)
+		codearts.POST("/oauth/exchange-code", h.Admin.CodeArtsOAuth.ExchangeCode)
+		codearts.POST("/oauth/poll", h.Admin.CodeArtsOAuth.PollOAuth)
+		// 用凭据实时拉取上游真实模型目录（供建号弹窗填充白名单，杜绝硬编码）。
+		codearts.POST("/oauth/preview-models", h.Admin.CodeArtsOAuth.PreviewModels)
 	}
 }
 

@@ -448,6 +448,8 @@ export default {
         googleOauth: 'Google OAuth',
         codeAssist: 'Code Assist',
         antigravityOauth: 'Antigravity OAuth',
+        codeartsOauth: 'OAuth 登录（华为云码道授权）',
+        codeartsApikey: 'AK/SK 凭据直连',
         grokOauth: 'Grok OAuth',
         antigravityApikey: '通过 Base URL + API Key 连接',
         upstream: '对接上游',
@@ -457,6 +459,19 @@ export default {
       antigravityProjectIdPlaceholder: 'your-gcp-project-id',
       antigravityProjectIdHint:
         'standard-tier 且未自动返回 project_id 的 Antigravity 账号需要填写用户自带 GCP project。',
+      codearts: {
+        accessKey: 'Access Key (AK)',
+        accessKeyPlaceholder: '华为云 IAM / STS 临时 Access Key',
+        secretKey: 'Secret Key (SK)',
+        secretKeyPlaceholder: '华为云 IAM / STS 临时 Secret Key',
+        securityToken: 'Security Token（可选，STS 临时凭据）',
+        securityTokenPlaceholder: 'STS securitytoken；留空表示 IAM 永久 AK/SK',
+        securityTokenHint: '从 CodeArts Agent 登录会话复制；临时凭据约 2 小时有效，永久 AK/SK 无需填写。',
+        domainId: 'Domain ID（可选）',
+        domainIdPlaceholder: '用于推导稳定的上游会话 ID',
+        domainIdHint: '同一凭据复用同一会话 ID，避免触发每账号 3 个并发会话的上限。',
+        credentialsRequired: '请填写 Access Key 与 Secret Key'
+      },
       accountSchedulingThresholdOverride: '账号自动停调阈值覆盖',
       accountSchedulingThresholdOverrideHint:
         '仅对当前账号覆盖平台级自动停调阈值；关闭后使用平台设置。',
@@ -1610,6 +1625,17 @@ export default {
             'AI Studio OAuth 未配置：请先设置 GEMINI_OAUTH_CLIENT_ID / GEMINI_OAUTH_CLIENT_SECRET，并在 Google OAuth Client 添加 Redirect URI：http://localhost:1455/auth/callback（Consent Screen scopes 需包含 https://www.googleapis.com/auth/generative-language.retriever）',
           aiStudioNotConfigured:
             'AI Studio OAuth 未配置：请先设置 GEMINI_OAUTH_CLIENT_ID / GEMINI_OAUTH_CLIENT_SECRET，并在 Google OAuth Client 添加 Redirect URI：http://localhost:1455/auth/callback'
+        },
+        // CodeArts specific
+        codearts: {
+          title: 'CodeArts 账户授权',
+          failedToGenerateUrl: '生成 CodeArts 授权链接失败',
+          missingExchangeParams: '缺少授权会话或授权码',
+          pendingAuthorization: '授权尚未完成，请稍候重试',
+          failedToExchangeCode: 'CodeArts 授权码兑换失败',
+          failedToPoll: 'CodeArts 授权状态轮询失败',
+          pollHint:
+            '在浏览器打开授权链接完成登录后，系统会自动检测授权结果并创建账号；也可直接粘贴回调 URL 或授权码后点击完成授权。'
         },
         // Antigravity specific
         antigravity: {

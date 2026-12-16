@@ -65,6 +65,7 @@ type TokenRefreshService struct {
 	tempUnschedCache TempUnschedCache // 用于清除 Redis 中的临时不可调度缓存
 	refreshAPI       *OAuthRefreshAPI // 统一刷新 API
 	runtimeBlocker   AccountRuntimeBlocker
+	codeartsRefresher *CodeArtsTokenRefresher
 
 	// OpenAI privacy: 刷新成功后检查并设置 training opt-out
 	privacyClientFactory PrivacyClientFactory
@@ -128,6 +129,8 @@ func NewTokenRefreshService(
 		grokOAuthService = grokOAuthServices[0]
 	}
 	grokRefresher := NewGrokTokenRefresher(grokOAuthService)
+	codeartsRefresher := NewCodeArtsTokenRefresher()
+	s.codeartsRefresher = codeartsRefresher
 
 	// Each provider is registered exactly once. The same registry supplies both
 	// execution and repository eligibility, preventing future platform drift.
@@ -137,6 +140,7 @@ func NewTokenRefreshService(
 		{platform: PlatformGemini, refresher: geminiRefresher, executor: geminiRefresher},
 		{platform: PlatformAntigravity, refresher: agRefresher, executor: agRefresher},
 		{platform: PlatformGrok, refresher: grokRefresher, executor: grokRefresher},
+		{platform: PlatformCodeArts, refresher: codeartsRefresher, executor: codeartsRefresher},
 	}
 
 	return s
@@ -173,6 +177,15 @@ func (s *TokenRefreshService) SetPrivacyDeps(factory PrivacyClientFactory, proxy
 // SetRefreshAPI 注入统一的 OAuth 刷新 API
 func (s *TokenRefreshService) SetRefreshAPI(api *OAuthRefreshAPI) {
 	s.refreshAPI = api
+}
+
+// CodeArtsRefresher 返回与后台刷新注册表共享的 CodeArts 刷新器实例，
+// 供网关在请求路径上做按需 / 401 兜底续期，保证两条链路使用同一份逻辑。
+func (s *TokenRefreshService) CodeArtsRefresher() *CodeArtsTokenRefresher {
+	if s == nil {
+		return nil
+	}
+	return s.codeartsRefresher
 }
 
 // SetRefreshPolicy 注入后台刷新调用侧策略（用于显式化平台/场景差异行为）。

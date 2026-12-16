@@ -504,6 +504,15 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 				return
 			}
 			result, err = h.geminiCompatService.ForwardAsResponses(attemptCtx, c, account, forwardBody)
+		} else if account.Platform == service.PlatformCodeArts {
+			if h.codeartsGatewayService == nil {
+				h.responsesErrorResponse(c, http.StatusBadGateway, "upstream_error", "CodeArts gateway service is not configured")
+				if accountReleaseFunc != nil {
+					accountReleaseFunc()
+				}
+				return
+			}
+			result, err = h.codeartsGatewayService.ForwardAsResponses(attemptCtx, c, account, forwardBody, parsedReq)
 		} else if shouldUseAntigravityCompat(account) {
 			if h.antigravityGatewayService == nil {
 				h.responsesErrorResponse(c, http.StatusBadGateway, "upstream_error", "Antigravity compatibility service is not configured")

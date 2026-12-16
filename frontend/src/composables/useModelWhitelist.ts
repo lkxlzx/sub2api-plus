@@ -137,6 +137,11 @@ const antigravityModels = [
   'tab_flash_lite_preview'
 ]
 
+// CodeArts（华为云码道）不提供硬编码模型清单：模型 ID 一律以账号上游实时目录为准，
+// 建号时通过 /admin/codearts/oauth/preview-models 拉取真实 ID 填入白名单。
+// 保留一个空数组以兼容既有的 allModelsList / getModelsByPlatform 结构。
+const codeartsModels: string[] = []
+
 // 智谱 GLM
 const zhipuModels = [
   'glm-4', 'glm-4v', 'glm-4-plus', 'glm-4-0520',
@@ -304,6 +309,7 @@ const allModelsList: string[] = Array.from(new Set([
   ...claudeModels,
   ...geminiModels,
   ...antigravityModels,
+  ...codeartsModels,
   ...zhipuModels,
   ...qwenModels,
   ...deepseekModels,
@@ -527,6 +533,7 @@ export function getModelsByPlatform(platform: string): string[] {
     case 'claude': return claudeModels
     case 'gemini': return geminiModels
     case 'antigravity': return antigravityModels
+    case 'codearts': return codeartsModels
     case 'zhipu': return zhipuModels
     case 'qwen': return qwenModels
     case 'deepseek': return deepseekModels

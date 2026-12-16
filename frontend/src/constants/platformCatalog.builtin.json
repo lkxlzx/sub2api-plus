@@ -143,6 +143,12 @@
       }
     },
     {
+      "id": "codearts",
+      "display_name": "CodeArts",
+      "gateway": "codearts",
+      "cn_provider": false
+    },
+    {
       "id": "opencode_go",
       "display_name": "OpenCode",
       "gateway": "openai",
@@ -319,6 +325,7 @@
     "zhipu",
     "deepseek",
     "minimax",
+    "codearts",
     "opencode_go",
     "typesafe",
     "command_code",

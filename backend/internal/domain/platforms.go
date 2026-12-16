@@ -19,6 +19,8 @@ const (
 	PlatformGatewayGemini PlatformGateway = "gemini"
 	// PlatformGatewayAntigravity 由 Antigravity 网关处理。
 	PlatformGatewayAntigravity PlatformGateway = "antigravity"
+	// PlatformGatewayCodeArts 由 CodeArts 网关处理（反代接入，见 internal/pkg/codearts）。
+	PlatformGatewayCodeArts PlatformGateway = "codearts"
 )
 
 // PlatformSpec 描述一个具体（非 composite）平台。
@@ -44,6 +46,9 @@ var platformList = []PlatformSpec{
 	{ID: PlatformZhipu, DisplayName: "Zhipu GLM", Gateway: PlatformGatewayOpenAI, CNProvider: true, LiteLLMProvider: "zhipu"},
 	{ID: PlatformDeepseek, DisplayName: "DeepSeek", Gateway: PlatformGatewayOpenAI, CNProvider: true, LiteLLMProvider: "deepseek"},
 	{ID: PlatformMiniMax, DisplayName: "MiniMax", Gateway: PlatformGatewayOpenAI, CNProvider: true, LiteLLMProvider: "minimax"},
+	// CodeArts（华为云码道）与 Antigravity 同属反代接入：独立网关（CodeArtsGatewayService）
+	// 还原 CodeArts Agent 桌面端的请求签名与身份指纹，不进入 OpenAI 兼容族。
+	{ID: PlatformCodeArts, DisplayName: "CodeArts", Gateway: PlatformGatewayCodeArts},
 	{ID: PlatformOpenCodeGo, DisplayName: "OpenCode", Gateway: PlatformGatewayOpenAI, LiteLLMProvider: "opencode-go"},
 	{ID: PlatformTypeSafe, DisplayName: "TypeSafe / Jev", Gateway: PlatformGatewayAnthropic, LiteLLMProvider: "typesafe"},
 	{ID: PlatformCommandCode, DisplayName: "Command Code", Gateway: PlatformGatewayOpenAI},

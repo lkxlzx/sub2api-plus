@@ -219,6 +219,8 @@ export default {
         googleOauth: 'Google OAuth',
         codeAssist: 'Code Assist',
         antigravityOauth: 'Antigravity OAuth',
+        codeartsOauth: 'OAuth login (Huawei Cloud CodeArts)',
+        codeartsApikey: 'AK/SK credentials',
         grokOauth: 'Grok OAuth',
         antigravityApikey: 'Connect via Base URL + API Key',
         upstream: 'Upstream',
@@ -228,6 +230,19 @@ export default {
       antigravityProjectIdPlaceholder: 'your-gcp-project-id',
       antigravityProjectIdHint:
         'Antigravity standard-tier accounts that do not receive an automatic project_id need a user-owned GCP project.',
+      codearts: {
+        accessKey: 'Access Key (AK)',
+        accessKeyPlaceholder: 'Huawei Cloud IAM / STS temporary Access Key',
+        secretKey: 'Secret Key (SK)',
+        secretKeyPlaceholder: 'Huawei Cloud IAM / STS temporary Secret Key',
+        securityToken: 'Security Token (optional, STS temporary credential)',
+        securityTokenPlaceholder: 'STS securitytoken; leave empty for permanent IAM AK/SK',
+        securityTokenHint: 'Copy from the CodeArts Agent login session. Temporary credentials last about 2 hours; permanent AK/SK need no token.',
+        domainId: 'Domain ID (optional)',
+        domainIdPlaceholder: 'Used to derive a stable upstream session ID',
+        domainIdHint: 'The same credential reuses one session ID to stay within the 3 concurrent sessions per account limit.',
+        credentialsRequired: 'Please enter Access Key and Secret Key'
+      },
       accountSchedulingThresholdOverride: 'Account Auto-Pause Threshold Override',
       accountSchedulingThresholdOverrideHint:
         'Override the platform auto-pause threshold for this account only. Disable to use platform settings.',
@@ -1509,6 +1524,17 @@ export default {
 	          aiStudioNotConfigured:
 	            'AI Studio OAuth is not configured: set GEMINI_OAUTH_CLIENT_ID / GEMINI_OAUTH_CLIENT_SECRET and add Redirect URI: http://localhost:1455/auth/callback'
 	        },
+        // CodeArts specific
+        codearts: {
+          title: 'CodeArts Account Authorization',
+          failedToGenerateUrl: 'Failed to generate CodeArts authorization URL',
+          missingExchangeParams: 'Missing OAuth session or authorization code',
+          pendingAuthorization: 'Authorization is still pending. Please retry shortly.',
+          failedToExchangeCode: 'Failed to exchange the CodeArts authorization code',
+          failedToPoll: 'Failed to poll CodeArts authorization status',
+          pollHint:
+            'Open the authorization URL in a browser and complete login; the system automatically detects the authorization result and creates the account. You can also paste the callback URL or authorization code and finish manually.'
+        },
         // Antigravity specific
         antigravity: {
           title: 'Antigravity Account Authorization',

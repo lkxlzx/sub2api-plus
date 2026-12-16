@@ -28,6 +28,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/claude"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/codearts"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/geminicli"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai_compat"
@@ -143,6 +144,7 @@ type AccountTestService struct {
 	claudeTokenProvider       *ClaudeTokenProvider
 	grokTokenProvider         *GrokTokenProvider
 	antigravityGatewayService *AntigravityGatewayService
+	codeartsGatewayService    *CodeArtsGatewayService
 	httpUpstream              HTTPUpstream
 	cfg                       *config.Config
 	settingService            *SettingService
@@ -165,6 +167,13 @@ func (s *AccountTestService) SetSettingService(settingService *SettingService) {
 	}
 }
 
+// SetCodeArtsGatewayService 注入 CodeArts 网关服务（账号连接测试用）。
+func (s *AccountTestService) SetCodeArtsGatewayService(codeartsGatewayService *CodeArtsGatewayService) {
+	if s != nil {
+		s.codeartsGatewayService = codeartsGatewayService
+	}
+}
+
 func (s *AccountTestService) SetPluginManager(pluginManager *PluginManager) {
 	if s != nil {
 		s.pluginManager = pluginManager
@@ -180,6 +189,33 @@ func (s *AccountTestService) SetOpenAIGatewayService(gateway *OpenAIGatewayServi
 // FetchOpenAIAccountModels uses the shared cached discovery path for the test picker.
 // It only fills picker-only gaps (local display-name fallbacks, OAuth image choices)
 // on its own copy; the shared catalog and its cache stay untouched.
+// FetchCodeArtsAccountModels 拉取 CodeArts 上游内置模型目录并转为通用模型结构。
+func (s *AccountTestService) FetchCodeArtsAccountModels(ctx context.Context, account *Account) ([]claude.Model, error) {
+	if s == nil || s.codeartsGatewayService == nil {
+		return nil, errors.New("CodeArts gateway service not configured")
+	}
+	list, err := s.codeartsGatewayService.FetchModels(ctx, account)
+	if err != nil {
+		return nil, err
+	}
+	models := make([]claude.Model, 0, len(list))
+	for _, item := range list {
+		id := strings.TrimSpace(item.ModelID)
+		if id == "" {
+			continue
+		}
+		name := strings.TrimSpace(item.ModelName)
+		if name == "" {
+			name = id
+		}
+		models = append(models, claude.Model{ID: id, Type: "model", DisplayName: name})
+	}
+	if len(models) == 0 {
+		return nil, errors.New("codearts upstream returned empty model list")
+	}
+	return models, nil
+}
+
 func (s *AccountTestService) FetchOpenAIAccountModels(ctx context.Context, account *Account) ([]openai.Model, error) {
 	if s == nil || s.openaiGatewayService == nil {
 		return nil, errors.New("OpenAI model discovery service is unavailable")
@@ -388,6 +424,11 @@ func (s *AccountTestService) TestAccountConnection(c *gin.Context, accountID int
 	}
 
 	// Route to platform-specific test method
+	// CodeArts 反代接入：走签名 + 指纹客户端的最小探测，不能落到通用 Claude 测试路径。
+	if account.Platform == PlatformCodeArts {
+		return s.testCodeArtsAccountConnection(c, account, modelID)
+	}
+
 	// Ollama Cloud 有专属测试路径（默认测试模型取账号可出站模型、原生 Responses 探针），
 	// 须先于下面按入站协议分流的通用分支。
 	if account.IsOllamaCloud() {
@@ -2521,6 +2562,39 @@ func (s *AccountTestService) testGeminiAccountConnection(c *gin.Context, account
 
 // routeAntigravityTest 路由 Antigravity 账号的测试请求。
 // APIKey 类型走原生协议（与 gateway_handler 路由一致），OAuth/Upstream 走 CRS 中转。
+// testCodeArtsAccountConnection 测试 CodeArts（华为云码道）账号连接：
+// 经 CodeArtsGatewayService.TestConnection 用最小请求验证 AK/SK 签名与指纹链路。
+func (s *AccountTestService) testCodeArtsAccountConnection(c *gin.Context, account *Account, modelID string) error {
+	ctx := c.Request.Context()
+	testModelID := strings.TrimSpace(modelID)
+	if testModelID == "" {
+		testModelID = codearts.DefaultModel
+	}
+
+	if s.codeartsGatewayService == nil {
+		return s.sendErrorAndEnd(c, "CodeArts gateway service not configured")
+	}
+
+	// Set SSE headers
+	c.Writer.Header().Set("Content-Type", "text/event-stream")
+	c.Writer.Header().Set("Cache-Control", "no-cache")
+	c.Writer.Header().Set("Connection", "keep-alive")
+	c.Writer.Header().Set("X-Accel-Buffering", "no")
+	c.Writer.Flush()
+
+	s.sendEvent(c, TestEvent{Type: "test_start", Model: testModelID})
+
+	result, err := s.codeartsGatewayService.TestConnection(ctx, account, testModelID)
+	if err != nil {
+		return s.sendErrorAndEnd(c, err.Error())
+	}
+	if result.Text != "" {
+		s.sendEvent(c, TestEvent{Type: "content", Text: result.Text})
+	}
+	s.sendEvent(c, TestEvent{Type: "test_complete", Success: true})
+	return nil
+}
+
 func (s *AccountTestService) routeAntigravityTest(c *gin.Context, account *Account, modelID string, prompt string) error {
 	if account.Type == AccountTypeAPIKey {
 		if strings.HasPrefix(modelID, "gemini-") {

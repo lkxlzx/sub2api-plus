@@ -28,6 +28,9 @@ const (
 	PlatformZhipu    = "zhipu"    // 智谱 GLM (bigmodel)
 	PlatformDeepseek = "deepseek" // DeepSeek
 	PlatformMiniMax  = "minimax"  // MiniMax (M 系列)
+	// PlatformCodeArts 是华为云码道 CodeArts 接入的模型服务（底层为华为云 MaaS 模型即服务）。
+	// 走 OpenAI 兼容 Chat Completions 网关，API Key 鉴权。
+	PlatformCodeArts = "codearts"
 	PlatformTypeSafe = "typesafe" // TypeSafe AI System One (Jev)
 	// PlatformOpenCodeGo 是 OpenCode 平台（账号类型 Zen 按量 / Go 订阅）。
 	// 值保持 opencode_go 以兼容已落库的账号、分组、配额与 Composite 路由。

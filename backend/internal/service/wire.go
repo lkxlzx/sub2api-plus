@@ -138,6 +138,7 @@ func ProvideTokenRefreshService(
 	proxyRepo ProxyRepository,
 	refreshAPI *OAuthRefreshAPI,
 	runtimeBlocker AccountRuntimeBlocker,
+	codeartsGatewayService *CodeArtsGatewayService,
 ) *TokenRefreshService {
 	svc := NewTokenRefreshService(accountRepo, oauthService, openaiOAuthService, geminiOAuthService, antigravityOAuthService, cacheInvalidator, schedulerCache, cfg, tempUnschedCache, grokOAuthService)
 	// 注入 OpenAI privacy opt-out 依赖
@@ -147,6 +148,13 @@ func ProvideTokenRefreshService(
 	// 调用侧显式注入后台刷新策略，避免策略漂移
 	svc.SetRefreshPolicy(DefaultBackgroundRefreshPolicy())
 	svc.SetAccountRuntimeBlocker(runtimeBlocker)
+	// 把后台注册的 CodeArts 刷新器共享给网关，使请求路径也能按需/401 续期。
+	// 同时注入统一刷新 API：请求路径续期必须与后台循环共用同一把锁，避免
+	// rotating refresh_token 被并发重复消费而吊销整条 token family。
+	if codeartsGatewayService != nil {
+		codeartsGatewayService.SetTokenRefresher(svc.CodeArtsRefresher())
+		codeartsGatewayService.SetRefreshAPI(refreshAPI)
+	}
 	svc.Start()
 	return svc
 }
@@ -266,6 +274,7 @@ func ProvideAccountTestService(
 	claudeTokenProvider *ClaudeTokenProvider,
 	grokTokenProvider *GrokTokenProvider,
 	antigravityGatewayService *AntigravityGatewayService,
+	codeartsGatewayService *CodeArtsGatewayService,
 	httpUpstream HTTPUpstream,
 	cfg *config.Config,
 	tlsFPProfileService *TLSFingerprintProfileService,
@@ -287,6 +296,7 @@ func ProvideAccountTestService(
 	service.SetOpenAIGatewayService(openAIGatewayService)
 	service.SetSettingService(settingService)
 	service.SetPluginManager(pluginManager)
+	service.SetCodeArtsGatewayService(codeartsGatewayService)
 	return service
 }
 
@@ -921,6 +931,8 @@ var ProviderSet = wire.NewSet(
 	ProvideCNProviderBalanceCheckService,
 	ProvideClaudeTokenProvider,
 	NewAntigravityGatewayService,
+	NewCodeArtsGatewayService,
+	NewCodeArtsOAuthService,
 	ProvideRateLimitService,
 	ProvideAccountUsageService,
 	ProvideAccountTestService,

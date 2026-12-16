@@ -13,7 +13,7 @@ import { platformLabel } from '@/utils/platformColors'
 import { normalizePlatformQuotasMap, sanitizePlatformQuotasMap } from '@/api/admin/settings'
 import { platformQuotaPlatforms } from '@/api/admin/users'
 
-// 改为读取平台清单之前的平台字面量，加上之后内置登记的 Command Code。
+// 改为读取平台清单之前的平台字面量，加上之后内置登记的 Command Code / CodeArts。
 const concretePlatforms = [
   'anthropic',
   'openai',
@@ -24,6 +24,7 @@ const concretePlatforms = [
   'zhipu',
   'deepseek',
   'minimax',
+  'codearts',
   'opencode_go',
   'typesafe',
   'command_code',
@@ -61,11 +62,11 @@ describe('platform catalog with a newly registered platform', () => {
     expect(listPlatformIds()).toEqual(concretePlatforms)
     expect(compositePrecedencePlatformIds()).toEqual([
       'anthropic', 'gemini', 'openai', 'antigravity', 'grok',
-      'kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'typesafe', 'command_code', 'cline', 'ollama_cloud'
+      'kimi', 'zhipu', 'deepseek', 'minimax', 'codearts', 'opencode_go', 'typesafe', 'command_code', 'cline', 'ollama_cloud'
     ])
     expect(CONCRETE_PLATFORM_OPTIONS.map((option) => option.label)).toEqual([
       'Anthropic', 'OpenAI', 'Gemini', 'Antigravity', 'Grok',
-      'Kimi', 'Zhipu GLM', 'DeepSeek', 'MiniMax', 'OpenCode', 'TypeSafe / Jev', 'Command Code', 'Cline', 'Ollama Cloud'
+      'Kimi', 'Zhipu GLM', 'DeepSeek', 'MiniMax', 'CodeArts', 'OpenCode', 'TypeSafe / Jev', 'Command Code', 'Cline', 'Ollama Cloud'
     ])
     expect(platformLabel('zhipu')).toBe('Zhipu GLM')
     expect(platformLabel('composite')).toBe('Composite')

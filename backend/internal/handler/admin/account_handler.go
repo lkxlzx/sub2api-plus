@@ -2926,7 +2926,45 @@ func (h *AccountHandler) respondAvailableModels(c *gin.Context, account *service
 		return
 	}
 
-	// Explicit account mappings expose their request-side names to connectivity tests.
+	// CodeArts（华为云码道）：优先实时拉取上游内置模型目录（真实 ID），
+	// 拉取失败时回退到该账号已落库的上游模型快照，再回退到 model_mapping。
+	// 全程不硬编码任何模型 ID，保证下发的都是上游真实存在的模型。
+	if account.Platform == service.PlatformCodeArts {
+		if h.accountTestService != nil {
+			if models, fetchErr := h.accountTestService.FetchCodeArtsAccountModels(c.Request.Context(), account); fetchErr == nil && len(models) > 0 {
+				response.Success(c, models)
+				return
+			}
+		}
+		seen := make(map[string]struct{})
+		var models []claude.Model
+		add := func(id string) {
+			id = strings.TrimSpace(id)
+			if id == "" {
+				return
+			}
+			if _, ok := seen[id]; ok {
+				return
+			}
+			seen[id] = struct{}{}
+			models = append(models, claude.Model{ID: id, Type: "model", DisplayName: id})
+		}
+		// 1) 已落库的上游模型快照（真实 ID）
+		if snap := account.GetUpstreamModelMetadataSnapshot(); snap != nil {
+			for id := range snap.Models {
+				add(id)
+			}
+		}
+		// 2) 兜底：账号 model_mapping 的键（也是真实 ID 的原样映射）
+		for requestedModel := range account.GetModelMapping() {
+			add(requestedModel)
+		}
+		sort.Slice(models, func(i, j int) bool { return models[i].ID < models[j].ID })
+		response.Success(c, models)
+		return
+	}
+
+	// Antigravity OAuth 授权（已在上层单独处理）之外，先处理 CodeArts...
 	if account.Platform == service.PlatformAntigravity {
 		response.Success(c, antigravityAccountTestModels(account.Credentials["model_mapping"]))
 		return

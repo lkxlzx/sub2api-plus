@@ -12,6 +12,7 @@ const PROVIDER_BY_PLATFORM: Record<GroupPlatform, KeyGroupProvider> = {
   zhipu: 'domestic',
   deepseek: 'domestic',
   minimax: 'domestic',
+  codearts: 'other',
   gemini: 'other',
   grok: 'other',
   antigravity: 'other',

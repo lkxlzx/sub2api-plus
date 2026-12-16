@@ -290,6 +290,20 @@
             <PlatformIcon platform="ollama_cloud" size="sm" />
             Ollama
           </button>
+          <button
+            type="button"
+            data-testid="platform-button-codearts"
+            @click="selectCodeArtsPlatform()"
+            :class="[
+              'flex flex-1 items-center justify-center gap-2 rounded-md px-3 py-2.5 text-sm font-medium transition-all',
+              form.platform === 'codearts'
+                ? 'bg-white text-red-600 shadow-sm dark:bg-dark-600 dark:text-red-400'
+                : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
+            ]"
+          >
+            <PlatformIcon platform="codearts" size="sm" />
+            CodeArts
+          </button>
         </div>
       </div>
 
@@ -1648,8 +1662,175 @@
         </div>
       </div>
 
-      <!-- API Key input (only for apikey type, excluding Antigravity which has its own fields) -->
-      <div v-if="form.type === 'apikey' && form.platform !== 'antigravity'" class="space-y-4">
+      <!-- Account Type Selection (CodeArts - OAuth or API Key) -->
+      <div v-if="form.platform === 'codearts'" data-testid="codearts-account-type">
+        <label class="input-label">{{ t('admin.accounts.accountType') }}</label>
+        <div class="mt-2 grid grid-cols-2 gap-3">
+          <button
+            type="button"
+            data-testid="codearts-account-type-oauth"
+            @click="selectCodeArtsAccountType('oauth')"
+            :class="[
+              'flex items-center gap-3 rounded-lg border-2 p-3 text-left transition-all',
+              codeartsAccountType === 'oauth'
+                ? 'border-red-500 bg-red-50 dark:bg-red-900/20'
+                : 'border-gray-200 hover:border-red-300 dark:border-dark-600 dark:hover:border-red-700'
+            ]"
+          >
+            <div
+              :class="[
+                'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
+                codeartsAccountType === 'oauth'
+                  ? 'bg-red-500 text-white'
+                  : 'bg-gray-100 text-gray-500 dark:bg-dark-600 dark:text-gray-400'
+              ]"
+            >
+              <Icon name="key" size="sm" />
+            </div>
+            <div>
+              <span class="block text-sm font-medium text-gray-900 dark:text-white">OAuth</span>
+              <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.accounts.types.codeartsOauth') }}</span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            data-testid="codearts-account-type-apikey"
+            @click="selectCodeArtsAccountType('apikey')"
+            :class="[
+              'flex items-center gap-3 rounded-lg border-2 p-3 text-left transition-all',
+              codeartsAccountType === 'apikey'
+                ? 'border-purple-500 bg-purple-50 dark:bg-purple-900/20'
+                : 'border-gray-200 hover:border-purple-300 dark:border-dark-600 dark:hover:border-purple-700'
+            ]"
+          >
+            <div
+              :class="[
+                'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
+                codeartsAccountType === 'apikey'
+                  ? 'bg-purple-500 text-white'
+                  : 'bg-gray-100 text-gray-500 dark:bg-dark-600 dark:text-gray-400'
+              ]"
+            >
+              <Icon name="key" size="sm" />
+            </div>
+            <div>
+              <span class="block text-sm font-medium text-gray-900 dark:text-white">API Key</span>
+              <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.accounts.types.codeartsApikey') }}</span>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      <!-- CodeArts（华为云码道）反代接入凭据：AK/SK + 可选 STS security token / domain_id -->
+      <div v-if="form.platform === 'codearts' && codeartsAccountType === 'apikey'" class="space-y-4" data-testid="codearts-credentials">
+        <div>
+          <label class="input-label">{{ t('admin.accounts.codearts.accessKey') }}</label>
+          <input
+            v-model="codeartsAccessKey"
+            type="text"
+            class="input font-mono"
+            :placeholder="t('admin.accounts.codearts.accessKeyPlaceholder')"
+            data-testid="codearts-access-key-input"
+          />
+        </div>
+        <div>
+          <label class="input-label">{{ t('admin.accounts.codearts.secretKey') }}</label>
+          <input
+            v-model="codeartsSecretKey"
+            type="password"
+            class="input font-mono"
+            :placeholder="t('admin.accounts.codearts.secretKeyPlaceholder')"
+            data-testid="codearts-secret-key-input"
+          />
+        </div>
+        <div>
+          <label class="input-label">{{ t('admin.accounts.codearts.securityToken') }}</label>
+          <input
+            v-model="codeartsSecurityToken"
+            type="password"
+            class="input font-mono"
+            :placeholder="t('admin.accounts.codearts.securityTokenPlaceholder')"
+            data-testid="codearts-security-token-input"
+          />
+          <p class="input-hint">{{ t('admin.accounts.codearts.securityTokenHint') }}</p>
+        </div>
+        <div>
+          <label class="input-label">{{ t('admin.accounts.codearts.domainId') }}</label>
+          <input
+            v-model="codeartsDomainId"
+            type="text"
+            class="input font-mono"
+            :placeholder="t('admin.accounts.codearts.domainIdPlaceholder')"
+            data-testid="codearts-domain-id-input"
+          />
+          <p class="input-hint">{{ t('admin.accounts.codearts.domainIdHint') }}</p>
+        </div>
+      </div>
+
+      <!-- CodeArts 模型限制 / 模型添加（OAuth 与 API Key 共用） -->
+      <div v-if="form.platform === 'codearts'" class="border-t border-gray-200 pt-4 dark:border-dark-600" data-testid="codearts-model-section">
+        <label class="input-label">{{ t('admin.accounts.modelRestriction') }}</label>
+        <div class="mb-4 flex gap-2">
+          <button
+            type="button"
+            data-testid="codearts-model-mode-whitelist"
+            @click="modelRestrictionMode = 'whitelist'"
+            :class="[
+              'flex-1 rounded-lg px-4 py-2 text-sm font-medium transition-all',
+              modelRestrictionMode === 'whitelist'
+                ? 'bg-primary-100 text-primary-700 dark:bg-primary-900/30 dark:text-primary-400'
+                : 'bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-dark-600 dark:text-gray-400 dark:hover:bg-dark-500'
+            ]"
+          >
+            {{ t('admin.accounts.modelWhitelist') }}
+          </button>
+          <button
+            type="button"
+            data-testid="codearts-model-mode-mapping"
+            @click="modelRestrictionMode = 'mapping'"
+            :class="[
+              'flex-1 rounded-lg px-4 py-2 text-sm font-medium transition-all',
+              modelRestrictionMode === 'mapping'
+                ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400'
+                : 'bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-dark-600 dark:text-gray-400 dark:hover:bg-dark-500'
+            ]"
+          >
+            {{ t('admin.accounts.modelMapping') }}
+          </button>
+        </div>
+
+        <div v-if="modelRestrictionMode === 'whitelist'">
+          <ModelWhitelistSelector
+            v-model="allowedModels"
+            :model-mappings="modelMappings"
+            platform="codearts"
+            :show-sync-button="false"
+            :sync-credentials="syncPreviewCredentials"
+            @upstream-synced="upstreamModelsPreviewed = true"
+          />
+          <p class="text-xs text-gray-500 dark:text-gray-400">
+            {{ t('admin.accounts.selectedModels', { count: allowedModels.length }) }}
+            <span v-if="allowedModels.length === 0">{{ t('admin.accounts.supportsAllModels') }}</span>
+          </p>
+        </div>
+        <div v-else class="space-y-3">
+          <div v-for="(mapping, index) in modelMappings" :key="index" class="flex items-center gap-2">
+            <input v-model="mapping.from" type="text" class="input flex-1" :placeholder="t('admin.accounts.requestModel')" />
+            <span class="text-gray-400">→</span>
+            <input v-model="mapping.to" type="text" class="input flex-1" :placeholder="t('admin.accounts.actualModel')" />
+            <button type="button" @click="modelMappings.splice(index, 1)" class="text-red-500 hover:text-red-700">
+              <Icon name="trash" size="sm" />
+            </button>
+          </div>
+          <button type="button" @click="addModelMapping" class="btn btn-secondary text-sm" data-testid="codearts-add-model-mapping">
+            + {{ t('admin.accounts.addMapping') }}
+          </button>
+        </div>
+      </div>
+
+      <!-- API Key input (only for apikey type, excluding Antigravity / CodeArts which have their own fields) -->
+      <div v-if="form.type === 'apikey' && form.platform !== 'antigravity' && form.platform !== 'codearts'" class="space-y-4">
         <div v-if="!isMultiProtocolPlatform || apiProtocol !== 'adaptive'">
           <label class="input-label">{{ t('admin.accounts.baseUrl') }}</label>
           <input
@@ -4037,6 +4218,15 @@
         @authorize-password="handleGrokAuthorizePassword"
       />
 
+      <!-- CodeArts OAuth 自动轮询提示 -->
+      <p
+        v-if="form.platform === 'codearts'"
+        class="text-xs text-gray-500 dark:text-gray-400"
+        data-testid="codearts-oauth-poll-hint"
+      >
+        {{ t('admin.accounts.oauth.codearts.pollHint') }}
+      </p>
+
     </div>
 
     <template #footer>
@@ -4376,6 +4566,7 @@ import {
 import { useOpenAIOAuth } from '@/composables/useOpenAIOAuth'
 import { useGeminiOAuth } from '@/composables/useGeminiOAuth'
 import { useAntigravityOAuth } from '@/composables/useAntigravityOAuth'
+import { useCodeArtsOAuth } from '@/composables/useCodeArtsOAuth'
 import { useGrokOAuth } from '@/composables/useGrokOAuth'
 import type {
   Proxy,
@@ -4494,6 +4685,7 @@ const oauthStepTitle = computed(() => {
   if (form.platform === 'openai') return t('admin.accounts.oauth.openai.title')
   if (form.platform === 'gemini') return t('admin.accounts.oauth.gemini.title')
   if (form.platform === 'antigravity') return t('admin.accounts.oauth.antigravity.title')
+  if (form.platform === 'codearts') return t('admin.accounts.oauth.codearts.title')
   if (form.platform === 'grok') return t('admin.accounts.oauth.grok.title')
   return t('admin.accounts.oauth.title')
 })
@@ -4588,6 +4780,7 @@ const oauth = useAccountOAuth() // For Anthropic OAuth
 const openaiOAuth = useOpenAIOAuth() // For OpenAI OAuth
 const geminiOAuth = useGeminiOAuth() // For Gemini OAuth
 const antigravityOAuth = useAntigravityOAuth() // For Antigravity OAuth
+const codeartsOAuth = useCodeArtsOAuth() // For CodeArts OAuth
 const grokOAuth = useGrokOAuth() // For Grok OAuth
 
 // Computed: current OAuth state for template binding
@@ -4595,6 +4788,7 @@ const currentAuthUrl = computed(() => {
   if (form.platform === 'openai') return openaiOAuth.authUrl.value
   if (form.platform === 'gemini') return geminiOAuth.authUrl.value
   if (form.platform === 'antigravity') return antigravityOAuth.authUrl.value
+  if (form.platform === 'codearts') return codeartsOAuth.authUrl.value
   if (form.platform === 'grok') return grokOAuth.authUrl.value
   return oauth.authUrl.value
 })
@@ -4603,6 +4797,7 @@ const currentSessionId = computed(() => {
   if (form.platform === 'openai') return openaiOAuth.sessionId.value
   if (form.platform === 'gemini') return geminiOAuth.sessionId.value
   if (form.platform === 'antigravity') return antigravityOAuth.sessionId.value
+  if (form.platform === 'codearts') return codeartsOAuth.sessionId.value
   if (form.platform === 'grok') return grokOAuth.sessionId.value
   return oauth.sessionId.value
 })
@@ -4611,6 +4806,7 @@ const currentOAuthLoading = computed(() => {
   if (form.platform === 'openai') return openaiOAuth.loading.value
   if (form.platform === 'gemini') return geminiOAuth.loading.value
   if (form.platform === 'antigravity') return antigravityOAuth.loading.value
+  if (form.platform === 'codearts') return codeartsOAuth.loading.value
   if (form.platform === 'grok') return grokOAuth.loading.value
   return oauth.loading.value
 })
@@ -4619,6 +4815,7 @@ const currentOAuthError = computed(() => {
   if (form.platform === 'openai') return openaiOAuth.error.value
   if (form.platform === 'gemini') return geminiOAuth.error.value
   if (form.platform === 'antigravity') return antigravityOAuth.error.value
+  if (form.platform === 'codearts') return codeartsOAuth.error.value
   if (form.platform === 'grok') return grokOAuth.error.value
   return oauth.error.value
 })
@@ -4848,6 +5045,30 @@ function selectGenericMultiProtocolPlatform(platform: string) {
   apiKeyBaseUrl.value = defaultCNBaseUrl(platform, accountMode.value, apiProtocol.value)
   resetAdaptiveBaseUrls(platform, accountMode.value)
   openCodeGoProtocolRules.value = cloneOpenCodeGoProtocolRules(defaultProviderProtocolRules(platform, accountMode.value))
+}
+// 切换到 CodeArts（华为云码道反代接入）：支持 OAuth 授权登录或 API Key（AK/SK）。
+function selectCodeArtsPlatform() {
+  form.platform = 'codearts'
+  codeartsAccountType.value = 'oauth'
+  form.type = 'oauth'
+  accountCategory.value = 'oauth-based'
+  modelRestrictionMode.value = 'whitelist'
+  // 不预填任何硬编码模型：OAuth 兑换 / AK-SK 提交时用真实凭据实时拉取上游模型目录。
+  allowedModels.value = []
+}
+
+// CodeArts 账号类型切换：OAuth（默认，同 Antigravity）或 API Key（AK/SK）。
+function selectCodeArtsAccountType(type: 'oauth' | 'apikey') {
+  codeartsAccountType.value = type
+  stopCodeArtsPolling()
+  codeartsOAuth.resetState()
+  if (type === 'oauth') {
+    form.type = 'oauth'
+    accountCategory.value = 'oauth-based'
+  } else {
+    form.type = 'apikey'
+    accountCategory.value = 'apikey'
+  }
 }
 // 账号类型 / 协议变更时同步默认 base url。
 watch(openCodeAccountMode, (mode, previousMode) => {
@@ -5082,7 +5303,128 @@ loadQuotaNotifyGlobal()
 const mixedScheduling = ref(false) // For antigravity accounts: enable mixed scheduling
 const allowOverages = ref(false) // For antigravity accounts: enable AI Credits overages
 const antigravityAccountType = ref<'oauth' | 'upstream'>('oauth') // For antigravity: oauth or upstream
+const codeartsAccountType = ref<'oauth' | 'apikey'>('oauth') // For codearts: oauth or apikey
+
+// CodeArts OAuth：后台轮询票据，成功后自动建号（同 Antigravity 的授权码交换体验，额外支持自动检测）
+let codeartsPollTimer: ReturnType<typeof setInterval> | null = null
+let codeartsPollInFlight = false
+let codeartsCreating = false
+const stopCodeArtsPolling = () => {
+  if (codeartsPollTimer) {
+    clearInterval(codeartsPollTimer)
+    codeartsPollTimer = null
+  }
+}
+const buildCodeArtsOAuthCredentials = (tokenInfo: any): Record<string, unknown> => {
+  const credentials: Record<string, unknown> = {
+    access_key: tokenInfo.access_key,
+    secret_key: tokenInfo.secret_key
+  }
+  if (tokenInfo.security_token) credentials.security_token = tokenInfo.security_token
+  if (tokenInfo.expires_at) credentials.expires_at = tokenInfo.expires_at
+  if (tokenInfo.refresh_token) credentials.refresh_token = tokenInfo.refresh_token
+  if (tokenInfo.refresh_expires_at) credentials.refresh_expires_at = tokenInfo.refresh_expires_at
+  if (tokenInfo.domain_id) credentials.domain_id = tokenInfo.domain_id
+  if (tokenInfo.user_id) credentials.user_id = tokenInfo.user_id
+  if (tokenInfo.user_name) credentials.user_name = tokenInfo.user_name
+  if (tokenInfo.code_verifier) credentials.code_verifier = tokenInfo.code_verifier
+  if (tokenInfo.client_id) credentials.client_id = tokenInfo.client_id
+  if (tokenInfo.dpop_private_key) credentials.dpop_private_key = tokenInfo.dpop_private_key
+  // STS 签发时间：供后端按凭据自身寿命估算提前续期窗口（缺失时后端退化为 2h 假设）。
+  credentials.updated_at = new Date().toISOString()
+  const modelMapping = buildModelMappingObject(
+    modelRestrictionMode.value,
+    allowedModels.value,
+    modelMappings.value
+  )
+  if (modelMapping) {
+    credentials.model_mapping = modelMapping
+  }
+  return credentials
+}
+const handleCodeArtsOAuthSuccess = async (tokenInfo: any) => {
+  if (codeartsCreating) return
+  if (!tokenInfo?.access_key || !tokenInfo?.secret_key) return
+  codeartsCreating = true
+  try {
+    if (!form.name.trim()) {
+      form.name = tokenInfo.user_name || tokenInfo.domain_id || 'CodeArts OAuth'
+    }
+    // 用刚兑换到的凭据实时拉取上游真实模型，填充白名单（杜绝硬编码模型 ID）。
+    await fillCodeArtsRealModels({
+      access_key: tokenInfo.access_key,
+      secret_key: tokenInfo.secret_key,
+      security_token: tokenInfo.security_token,
+      domain_id: tokenInfo.domain_id,
+      proxy_id: form.proxy_id ?? undefined
+    })
+    const credentials = buildCodeArtsOAuthCredentials(tokenInfo)
+    stopCodeArtsPolling()
+    await createAccountAndFinish('codearts', 'oauth' as AccountType, credentials)
+  } catch (error: any) {
+    codeartsOAuth.error.value =
+      error.response?.data?.detail || error.message || t('admin.accounts.oauth.authFailed')
+    appStore.showError(codeartsOAuth.error.value)
+  } finally {
+    codeartsCreating = false
+  }
+}
+// 用凭据实时拉取上游真实模型并写入白名单（modelRestrictionMode=whitelist 时
+// buildModelMappingObject 会以真实 ID 原样映射，下游 /v1/models 即透传真实 ID）。
+const fillCodeArtsRealModels = async (creds: {
+  access_key: string
+  secret_key: string
+  security_token?: string
+  domain_id?: string
+  proxy_id?: number
+}) => {
+  try {
+    const res = await adminAPI.codearts.previewModels(creds)
+    const models = Array.isArray(res?.models) ? res!.models.filter((m: string) => !!m) : []
+    if (models.length > 0) {
+      allowedModels.value = [...models]
+      modelRestrictionMode.value = 'whitelist'
+    }
+    return models
+  } catch (e) {
+    // 拉取失败不阻断建号：保留用户当前白名单（可为空=透传全部）。
+    return [] as string[]
+  }
+}
+const startCodeArtsPolling = () => {
+  stopCodeArtsPolling()
+  codeartsPollTimer = setInterval(async () => {
+    if (codeartsPollInFlight) return
+    if (form.platform !== 'codearts') {
+      stopCodeArtsPolling()
+      return
+    }
+    const sid = codeartsOAuth.sessionId.value
+    const st = codeartsOAuth.state.value
+    if (!sid || !st) {
+      stopCodeArtsPolling()
+      return
+    }
+    codeartsPollInFlight = true
+    try {
+      const tokenInfo = await codeartsOAuth.pollOAuth(sid, st, form.proxy_id)
+      if (tokenInfo) {
+        stopCodeArtsPolling()
+        await handleCodeArtsOAuthSuccess(tokenInfo)
+      } else if (codeartsOAuth.error.value && /过期|不存在|expired|invalid/i.test(codeartsOAuth.error.value)) {
+        stopCodeArtsPolling()
+      }
+    } finally {
+      codeartsPollInFlight = false
+    }
+  }, 3000)
+}
 const antigravityProjectId = ref('')
+// CodeArts（华为云码道）反代接入凭据：AK/SK + 可选 STS security token / domain_id
+const codeartsAccessKey = ref('')
+const codeartsSecretKey = ref('')
+const codeartsSecurityToken = ref('')
+const codeartsDomainId = ref('')
 const upstreamBaseUrl = ref('') // For upstream type: base URL
 const upstreamApiKey = ref('') // For upstream type: API key
 const antigravityModelRestrictionMode = ref<'whitelist' | 'mapping'>('whitelist')
@@ -5405,6 +5747,9 @@ const canExchangeCode = computed(() => {
   if (form.platform === 'antigravity') {
     return authCode.trim() && antigravityOAuth.sessionId.value && !antigravityOAuth.loading.value
   }
+  if (form.platform === 'codearts') {
+    return authCode.trim() && codeartsOAuth.sessionId.value && !codeartsOAuth.loading.value
+  }
   if (form.platform === 'grok') {
     return authCode.trim() && grokOAuth.sessionId.value && !grokOAuth.loading.value
   }
@@ -5501,6 +5846,15 @@ watch(
       allowedModels.value = [...getModelsByPlatform('ollama_cloud')]
     }
     // Antigravity: 默认使用映射模式并填充默认映射
+    if (newPlatform === 'codearts') {
+      codeartsAccountType.value = 'oauth'
+      accountCategory.value = 'oauth-based'
+      modelRestrictionMode.value = 'whitelist'
+      // 不预填硬编码模型：待凭据就绪后实时拉取上游真实模型。
+      allowedModels.value = []
+    } else {
+      codeartsAccountType.value = 'oauth'
+    }
     if (newPlatform === 'antigravity') {
       antigravityModelRestrictionMode.value = 'mapping'
       fetchAntigravityDefaultMappings().then(mappings => {
@@ -5578,6 +5932,8 @@ watch(
 
     geminiOAuth.resetState()
     antigravityOAuth.resetState()
+    codeartsOAuth.resetState()
+    stopCodeArtsPolling()
     grokOAuth.resetState()
   }
 )
@@ -6060,6 +6416,9 @@ const resetForm = () => {
   allowOverages.value = false
   antigravityAccountType.value = 'oauth'
   antigravityProjectId.value = ''
+  codeartsAccountType.value = 'oauth'
+  codeartsOAuth.resetState()
+  stopCodeArtsPolling()
   upstreamBaseUrl.value = ''
   upstreamApiKey.value = ''
   vertexServiceAccountJson.value = ''
@@ -6472,6 +6831,60 @@ const handleSubmit = async () => {
     return
   }
 
+  // CodeArts（华为云码道）反代接入：凭据为 AK/SK（+ 可选 STS security token / domain_id）
+  if (form.platform === 'codearts') {
+    if (!form.name.trim()) {
+      appStore.showError(t('admin.accounts.pleaseEnterAccountName'))
+      return
+    }
+    if (!codeartsAccessKey.value.trim() || !codeartsSecretKey.value.trim()) {
+      appStore.showError(t('admin.accounts.codearts.credentialsRequired'))
+      return
+    }
+    const credentials: Record<string, unknown> = {
+      access_key: codeartsAccessKey.value.trim(),
+      secret_key: codeartsSecretKey.value.trim()
+    }
+    if (codeartsSecurityToken.value.trim()) {
+      credentials.security_token = codeartsSecurityToken.value.trim()
+    }
+    if (codeartsDomainId.value.trim()) {
+      credentials.domain_id = codeartsDomainId.value.trim()
+    }
+    // 用 AK/SK 实时拉取上游真实模型，填充白名单（杜绝硬编码模型 ID）。
+    const realModels = await fillCodeArtsRealModels({
+      access_key: codeartsAccessKey.value.trim(),
+      secret_key: codeartsSecretKey.value.trim(),
+      security_token: codeartsSecurityToken.value.trim() || undefined,
+      domain_id: codeartsDomainId.value.trim() || undefined,
+      proxy_id: form.proxy_id ?? undefined
+    })
+    // 若拉取到真实模型，强制以真实模型构建白名单映射（忽略可能陈旧的手填项）。
+    if (realModels.length > 0) {
+      modelRestrictionMode.value = 'whitelist'
+      allowedModels.value = [...realModels]
+    }
+    const modelMapping = buildModelMappingObject(
+      modelRestrictionMode.value,
+      allowedModels.value,
+      modelMappings.value
+    )
+    if (modelMapping) {
+      credentials.model_mapping = modelMapping
+    }
+    if (poolModeEnabled.value) {
+      credentials.pool_mode = true
+      credentials.pool_mode_retry_count = normalizePoolModeRetryCount(poolModeRetryCount.value)
+      const parsedRetryStatusCodes = parsePoolModeRetryStatusCodes(poolModeRetryStatusCodesInput.value)
+      if (parsedRetryStatusCodes.length > 0) {
+        credentials.pool_mode_retry_status_codes = parsedRetryStatusCodes
+      }
+    }
+    applyInterceptWarmup(credentials, interceptWarmupRequests.value, 'create')
+    await createAccountAndFinish('codearts', 'apikey' as AccountType, credentials)
+    return
+  }
+
   // For apikey type, create directly
   if (!apiKeyValue.value.trim()) {
     appStore.showError(t('admin.accounts.pleaseEnterApiKey'))
@@ -6639,6 +7052,9 @@ const handleGenerateUrl = async () => {
     )
   } else if (form.platform === 'antigravity') {
     await antigravityOAuth.generateAuthUrl(form.proxy_id)
+  } else if (form.platform === 'codearts') {
+    const ok = await codeartsOAuth.generateAuthUrl(form.proxy_id)
+    if (ok) startCodeArtsPolling()
   } else if (form.platform === 'grok') {
     await grokOAuth.generateAuthUrl(form.proxy_id)
   } else {
@@ -7582,6 +7998,33 @@ const handleAntigravityExchange = async (authCode: string) => {
   }
 }
 
+// CodeArts OAuth 授权码兑换（也支持直接粘贴回调 URL）
+const handleCodeArtsExchange = async (authCode: string) => {
+  if (!authCode.trim() || !codeartsOAuth.sessionId.value) return
+  codeartsOAuth.error.value = ''
+  try {
+    // 必须使用服务端会话 state：CodeArts 门户回调里的 state 与本地生成的 state 不同，
+    // 用回调 state 会导致后端 state 校验失败（OAuth state 无效）。
+    const stateToUse = codeartsOAuth.state.value
+    if (!stateToUse) {
+      codeartsOAuth.error.value = t('admin.accounts.oauth.authFailed')
+      appStore.showError(codeartsOAuth.error.value)
+      return
+    }
+    const tokenInfo = await codeartsOAuth.exchangeAuthCode({
+      code: authCode.trim(),
+      sessionId: codeartsOAuth.sessionId.value,
+      state: stateToUse,
+      proxyId: form.proxy_id
+    })
+    if (!tokenInfo) return
+    stopCodeArtsPolling()
+    await handleCodeArtsOAuthSuccess(tokenInfo)
+  } finally {
+    codeartsOAuth.loading.value = false
+  }
+}
+
 // Grok OAuth 授权码兑换
 const handleGrokExchange = async (authCode: string) => {
   if (!authCode.trim() || !grokOAuth.sessionId.value) return
@@ -7719,6 +8162,8 @@ const handleExchangeCode = async () => {
       return handleGeminiExchange(authCode)
     case 'antigravity':
       return handleAntigravityExchange(authCode)
+    case 'codearts':
+      return handleCodeArtsExchange(authCode)
     case 'grok':
       return handleGrokExchange(authCode)
     default:

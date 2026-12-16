@@ -166,3 +166,13 @@ issues/
 .vite/
 # 本地闭源插件开发目录及构建产物不进入 Sub2API 仓库
 /plugins/
+
+# ===================
+# 本地开发/测试产物（不入仓库）
+# ===================
+/.local-test/
+/.workbuddy/
+/data/
+
+# 前端临时构建目录
+frontend/.tmpdist*/

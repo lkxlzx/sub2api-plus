@@ -15,6 +15,10 @@ const {
   showWarningMock,
   importCodexSessionMock,
   createOpenAICodexPATMock,
+  codeartsGenerateAuthUrlMock,
+  codeartsExchangeCodeMock,
+  codeartsPollOAuthMock,
+  codeartsPreviewModelsMock,
   authIsSimpleMode,
 } = vi.hoisted(() => ({
   createAccountMock: vi.fn(),
@@ -24,6 +28,10 @@ const {
   showWarningMock: vi.fn(),
   importCodexSessionMock: vi.fn(),
   createOpenAICodexPATMock: vi.fn(),
+  codeartsGenerateAuthUrlMock: vi.fn(),
+  codeartsExchangeCodeMock: vi.fn(),
+  codeartsPollOAuthMock: vi.fn(),
+  codeartsPreviewModelsMock: vi.fn(),
   authIsSimpleMode: { value: true },
 }))
 
@@ -56,6 +64,12 @@ vi.mock('@/api/admin', () => ({
     },
     antigravity: {
       refreshAntigravityToken: vi.fn().mockResolvedValue({ access_token: 'test-access-token' }),
+    },
+    codearts: {
+      generateAuthUrl: codeartsGenerateAuthUrlMock,
+      exchangeCode: codeartsExchangeCodeMock,
+      pollOAuth: codeartsPollOAuthMock,
+      previewModels: codeartsPreviewModelsMock,
     },
     settings: {
       getWebSearchEmulationConfig: vi.fn().mockResolvedValue({ enabled: false, providers: [] }),
@@ -90,14 +104,16 @@ const BaseDialogStub = defineComponent({
 const OAuthAuthorizationFlowStub = defineComponent({
   name: 'OAuthAuthorizationFlow',
   props: {
+    authUrl: String,
+    sessionId: String,
     showManualOption: Boolean,
     showCodexSessionImportOption: Boolean,
     showAgentIdentityOption: Boolean,
     showCodexPatOption: Boolean,
     initialInputMethod: String,
   },
-  data: () => ({ inputMethod: 'manual' }),
-  emits: ['import-codex-session', 'import-codex-pat', 'validate-refresh-token'],
+  data: () => ({ inputMethod: 'manual', authCode: '', oauthState: '' }),
+  emits: ['import-codex-session', 'import-codex-pat', 'validate-refresh-token', 'generate-url'],
   template: `
     <div>
       <button data-testid="import-codex-session" @click="$emit('import-codex-session', 'session-json')">session</button>
@@ -824,9 +840,119 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     const labels = (testid: string) =>
       wrapper.get(`[data-testid="${testid}"]`).findAll('button').map(button => button.text().trim())
     expect(labels('platform-row-cn')).toEqual(['Kimi', 'Zhipu GLM', 'DeepSeek', 'MiniMax'])
-    expect(labels('platform-row-aggregators')).toEqual(['OpenCode', 'Command Code', 'Cline', 'Ollama'])
+    expect(labels('platform-row-aggregators')).toEqual(['OpenCode', 'Command Code', 'Cline', 'Ollama', 'CodeArts'])
     // Ollama Cloud 有专属表单（双额度模式），不得再由平台清单生成一个通用按钮。
     expect(wrapper.find('[data-testid="platform-button-ollama_cloud"]').exists()).toBe(false)
+  })
+
+  it('creates a CodeArts reverse-proxy account with AK/SK credentials', async () => {
+    const wrapper = mountModal()
+    await wrapper.get('[data-testid="platform-button-codearts"]').trigger('click')
+    // 默认是 OAuth 登录（同 Antigravity），AK/SK 表单项在 API Key 模式下才显示
+    expect(wrapper.find('[data-testid="codearts-account-type"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="codearts-credentials"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="codearts-account-type-apikey"]').trigger('click')
+    expect(wrapper.find('[data-testid="codearts-credentials"]').exists()).toBe(true)
+    // 反代接入凭据为 AK/SK，不走通用 api_key / base_url 表单
+    expect(wrapper.find('[data-testid="upstream-billing-auto-probe"]').exists()).toBe(false)
+
+    await wrapper.get('[data-tour="account-form-name"]').setValue('codearts-acc')
+    await wrapper.get('[data-testid="codearts-access-key-input"]').setValue('AK-CODEARTS')
+    await wrapper.get('[data-testid="codearts-secret-key-input"]').setValue('SK-CODEARTS')
+    await wrapper.get('[data-testid="codearts-security-token-input"]').setValue('STS-TOKEN')
+    await wrapper.get('[data-testid="codearts-domain-id-input"]').setValue('dom-1')
+
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+
+    const payload = createAccountMock.mock.calls[0]?.[0]
+    expect(payload?.platform).toBe('codearts')
+    expect(payload?.type).toBe('apikey')
+    expect(payload?.credentials).toMatchObject({
+      access_key: 'AK-CODEARTS',
+      secret_key: 'SK-CODEARTS',
+      security_token: 'STS-TOKEN',
+      domain_id: 'dom-1'
+    })
+    wrapper.unmount()
+  })
+
+  it('supports CodeArts OAuth login and model selection like Antigravity', async () => {
+    codeartsGenerateAuthUrlMock.mockResolvedValue({
+      auth_url: 'https://codearts.huaweicloud.com/portal/authorize?state=state-1',
+      session_id: 'sess-1',
+      state: 'state-1'
+    })
+    codeartsExchangeCodeMock.mockResolvedValue({
+      status: 'success',
+      access_key: 'AK-OAUTH',
+      secret_key: 'SK-OAUTH',
+      security_token: 'STS-OAUTH',
+      expires_at: '2026-12-15T18:00:00Z',
+      refresh_token: 'RT-OAUTH',
+      domain_id: 'dom-oauth',
+      user_id: 'uid-1',
+      user_name: 'codearts-user',
+      code_verifier: 'verifier-1',
+      client_id: 'codearts-agent',
+      dpop_private_key: { kty: 'EC', crv: 'P-256', x: 'x', y: 'y', d: 'd' }
+    })
+    // 建号时用凭据实时拉取上游真实模型（不再硬编码），作为白名单来源。
+    codeartsPreviewModelsMock.mockResolvedValue({
+      models: ['GLM-5.2', 'glm-5.3', 'deepseek-v4.1-flash-1017']
+    })
+    const wrapper = mountModal()
+    await wrapper.get('[data-testid="platform-button-codearts"]').trigger('click')
+    // 模型添加区块：CodeArts 支持自定义添加模型（不预填硬编码清单）
+    expect(wrapper.find('[data-testid="codearts-model-section"]').exists()).toBe(true)
+    expect(wrapper.getComponent(ModelWhitelistSelectorStub).props('platform')).toBe('codearts')
+    await wrapper.get('[data-tour="account-form-name"]').setValue('codearts-oauth')
+
+    // Step 1 -> Step 2 授权步骤
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    const flow = wrapper.getComponent(OAuthAuthorizationFlowStub)
+    flow.vm.$emit('generate-url')
+    await flushPromises()
+    expect(codeartsGenerateAuthUrlMock).toHaveBeenCalled()
+    expect(flow.props('authUrl')).toBe('https://codearts.huaweicloud.com/portal/authorize?state=state-1')
+    expect(flow.props('sessionId')).toBe('sess-1')
+
+    flow.vm.authCode = 'CALLBACK-CODE'
+    await flushPromises()
+    const finishButton = wrapper.findAll('button').find(button => button.text().includes('admin.accounts.oauth.completeAuth'))
+    expect(finishButton).toBeTruthy()
+    await finishButton!.trigger('click')
+    await flushPromises()
+
+    expect(codeartsExchangeCodeMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        session_id: 'sess-1',
+        state: 'state-1',
+        code: 'CALLBACK-CODE'
+      })
+    )
+    const payload = createAccountMock.mock.calls[0]?.[0]
+    expect(payload?.platform).toBe('codearts')
+    expect(payload?.type).toBe('oauth')
+    expect(payload?.credentials).toMatchObject({
+      access_key: 'AK-OAUTH',
+      secret_key: 'SK-OAUTH',
+      security_token: 'STS-OAUTH',
+      domain_id: 'dom-oauth',
+      refresh_token: 'RT-OAUTH',
+      code_verifier: 'verifier-1',
+      client_id: 'codearts-agent'
+    })
+    // 白名单映射来自实时预览的真实模型 ID（原样透传，非硬编码）。
+    expect(codeartsPreviewModelsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ access_key: 'AK-OAUTH', secret_key: 'SK-OAUTH' })
+    )
+    expect(payload?.credentials?.model_mapping).toMatchObject({
+      'GLM-5.2': 'GLM-5.2',
+      'deepseek-v4.1-flash-1017': 'deepseek-v4.1-flash-1017'
+    })
+    wrapper.unmount()
   })
 
   it('creates a Cline account without an account type and with only the Chat Completions endpoint', async () => {
