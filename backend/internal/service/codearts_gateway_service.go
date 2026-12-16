@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
@@ -28,13 +29,19 @@ type CodeArtsGatewayService struct {
 	settingService *SettingService
 	tokenRefresher *CodeArtsTokenRefresher
 	refreshAPI     *OAuthRefreshAPI
+
+	// thinkingVariantMu / thinkingVariantCache 缓存上游 /v1/model/thinking-variants
+	// 返回的各模型思考强度档位（默认档位/可选档位），避免每请求都打上游。
+	thinkingVariantMu    sync.Mutex
+	thinkingVariantCache map[string]codeartsThinkingVariantEntry
 }
 
 // NewCodeArtsGatewayService 构造 CodeArts 网关服务。
 func NewCodeArtsGatewayService(accountRepo AccountRepository, settingService *SettingService) *CodeArtsGatewayService {
 	return &CodeArtsGatewayService{
-		accountRepo:    accountRepo,
-		settingService: settingService,
+		accountRepo:          accountRepo,
+		settingService:       settingService,
+		thinkingVariantCache: make(map[string]codeartsThinkingVariantEntry),
 	}
 }
 
@@ -451,9 +458,6 @@ func (s *CodeArtsGatewayService) ForwardAsChatCompletions(ctx context.Context, c
 	if err != nil {
 		return nil, fmt.Errorf("rewrite model: %w", err)
 	}
-	// 推理强度：归一化为 CodeArts 上游认识的顶层 reasoning_effort（参考实现 outlet
-	// 白名单只透传 reasoning_effort，不认 reasoning / thinking / enable_thinking）。
-	forwardBody, reasoningEffort := codeartsApplyReasoningEffort(forwardBody, mappedModel)
 
 	// 按需续期：STS 临近/已过期时先刷新。
 	s.ensureCodeArtsFresh(ctx, account, false)
@@ -468,6 +472,9 @@ func (s *CodeArtsGatewayService) ForwardAsChatCompletions(ctx context.Context, c
 		writeChatCompletionsError(c, http.StatusBadGateway, "api_error", err.Error())
 		return nil, err
 	}
+	// 推理强度：显式档位规范化为顶层 reasoning_effort；仅开思考开关时通过上游
+	// /v1/model/thinking-variants API 取该模型的默认档位（不硬编码）。
+	forwardBody, reasoningEffort := s.codeartsApplyReasoningEffort(ctx, account, sess, client, forwardBody, mappedModel)
 
 	if clientStream {
 		streamStarted := false
@@ -759,35 +766,143 @@ func mergeCodeArtsCCUsage(base ClaudeUsage, payload []byte) ClaudeUsage {
 // 唯一认识的顶层 reasoning_effort 字段（参考实现 outlet 白名单只透传 reasoning_effort，
 // 不认 reasoning / thinking / enable_thinking）：
 //   - reasoning_effort / reasoning.effort：显式档位，规范化后写回顶层 reasoning_effort；
-//   - thinking.type=enabled/adaptive、enable_thinking=true、thinking_budget>0：补档位，
-//     优先取通用默认档位逻辑，缺失时（如 deepseek 家族）退 "high"，确保开关真的生效；
+//   - thinking.type=enabled/adaptive、enable_thinking=true、thinking_budget>0：未给显式
+//     档位时，通过上游 /v1/model/thinking-variants 取该模型的默认档位（default_strength），
+//     不做硬编码；上游声明模型不支持思考强度（strengths 为空）时原样透传、不注入；
 //   - thinking.type=disabled、enable_thinking=false：写 reasoning_effort=none。
 //
-// 返回改写后的请求体与最终生效的强度值（nil 表示请求未指定、也推导不出档位）。
-func codeartsApplyReasoningEffort(body []byte, mappedModel string) ([]byte, *string) {
-	effort := extractCCReasoningEffortFromBody(body, mappedModel)
-	if effort == nil {
-		effort = ApplyThinkingEnabledFallback(nil, body, mappedModel)
-		if effort == nil && codeartsThinkingEnabled(body) {
-			high := "high"
-			effort = &high
-		}
+// 返回改写后的请求体与最终生效的强度值（nil 表示未指定档位）。
+func (s *CodeArtsGatewayService) codeartsApplyReasoningEffort(
+	ctx context.Context,
+	account *Account,
+	sess *codearts.Session,
+	client *codearts.Client,
+	body []byte,
+	mappedModel string,
+) ([]byte, *string) {
+	// 1) 显式档位：规范化后写回顶层 reasoning_effort。
+	if effort := extractCCReasoningEffortFromBody(body, mappedModel); effort != nil {
+		return codeartsPatchReasoningEffort(body, *effort), effort
 	}
-	if effort == nil && codeartsThinkingDisabled(body) {
+	// 2) 显式关闭思考。
+	if codeartsThinkingDisabled(body) {
 		none := "none"
-		effort = &none
+		return codeartsPatchReasoningEffort(body, none), &none
 	}
-	if effort == nil {
+	// 3) 仅开启思考开关、未给档位：用上游下发的该模型默认档位。
+	if !codeartsThinkingEnabled(body) {
 		return body, nil
 	}
-	if strings.TrimSpace(gjson.GetBytes(body, "reasoning_effort").String()) == *effort {
-		return body, effort
+	if variant, ok := s.thinkingVariantForModel(ctx, account, sess, client, mappedModel); ok {
+		strengths := make([]string, 0, len(variant.Strengths))
+		for _, v := range variant.Strengths {
+			if v = strings.TrimSpace(v); v != "" {
+				strengths = append(strengths, v)
+			}
+		}
+		if len(strengths) == 0 {
+			// 上游明确该模型不支持思考强度档位：不注入 reasoning_effort。
+			return body, nil
+		}
+		def := strings.TrimSpace(variant.DefaultStrength)
+		if def == "" {
+			def = strengths[0]
+		}
+		return codeartsPatchReasoningEffort(body, def), &def
 	}
-	updated, err := sjson.SetBytes(body, "reasoning_effort", *effort)
+	// 4) 上游能力查询失败兜底：沿用通用默认档位逻辑（passback-required 模型 → high）。
+	if effort := ApplyThinkingEnabledFallback(nil, body, mappedModel); effort != nil {
+		return codeartsPatchReasoningEffort(body, *effort), effort
+	}
+	return body, nil
+}
+
+// codeartsPatchReasoningEffort 将顶层 reasoning_effort 改写为指定档位。
+func codeartsPatchReasoningEffort(body []byte, effort string) []byte {
+	if strings.TrimSpace(gjson.GetBytes(body, "reasoning_effort").String()) == effort {
+		return body
+	}
+	updated, err := sjson.SetBytes(body, "reasoning_effort", effort)
 	if err != nil {
-		return body, effort
+		return body
 	}
-	return updated, effort
+	return updated
+}
+
+const (
+	// codeartsThinkingVariantTTL 模型思考强度能力缓存时间（上游模型目录变更不频繁）。
+	codeartsThinkingVariantTTL = 30 * time.Minute
+	// codeartsThinkingVariantMissTTL 查询失败/未命中时的短缓存，避免每请求重试打上游。
+	codeartsThinkingVariantMissTTL = time.Minute
+)
+
+// codeartsThinkingVariantEntry 是 /v1/model/thinking-variants 单模型缓存项。
+type codeartsThinkingVariantEntry struct {
+	variant   codearts.ThinkingVariant
+	found     bool
+	expiresAt time.Time
+}
+
+// thinkingVariantForModel 取某模型的思考强度档位能力（带 TTL 缓存）。
+// 上游不可达/查询失败返回 ok=false，调用方走兜底逻辑。
+func (s *CodeArtsGatewayService) thinkingVariantForModel(
+	ctx context.Context,
+	account *Account,
+	sess *codearts.Session,
+	client *codearts.Client,
+	model string,
+) (codearts.ThinkingVariant, bool) {
+	model = strings.TrimSpace(model)
+	if s == nil || account == nil || sess == nil || client == nil || model == "" {
+		return codearts.ThinkingVariant{}, false
+	}
+	key := strconv.FormatInt(account.ID, 10) + "|" + model
+	now := time.Now()
+	s.thinkingVariantMu.Lock()
+	if e, ok := s.thinkingVariantCache[key]; ok && now.Before(e.expiresAt) {
+		s.thinkingVariantMu.Unlock()
+		return e.variant, e.found
+	}
+	s.thinkingVariantMu.Unlock()
+
+	reqCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	variants, err := client.FetchThinkingVariants(reqCtx, sess, []string{model})
+	if err != nil {
+		slog.Warn("codearts_thinking_variants_failed", "account_id", account.ID, "model", model, "error", err.Error())
+		s.storeThinkingVariant(key, codearts.ThinkingVariant{}, false, codeartsThinkingVariantMissTTL)
+		return codearts.ThinkingVariant{}, false
+	}
+	variant, ok := variants[model]
+	if !ok {
+		// 上游 key 可能大小写/空白不同，退化为大小写不敏感匹配。
+		for k, v := range variants {
+			if strings.EqualFold(strings.TrimSpace(k), model) {
+				variant, ok = v, true
+				break
+			}
+		}
+	}
+	ttl := codeartsThinkingVariantTTL
+	if !ok {
+		ttl = codeartsThinkingVariantMissTTL
+	}
+	s.storeThinkingVariant(key, variant, ok, ttl)
+	return variant, ok
+}
+
+// storeThinkingVariant 写入思考强度能力缓存（惰性初始化 map）。
+func (s *CodeArtsGatewayService) storeThinkingVariant(key string, variant codearts.ThinkingVariant, found bool, ttl time.Duration) {
+	s.thinkingVariantMu.Lock()
+	if s.thinkingVariantCache == nil {
+		s.thinkingVariantCache = make(map[string]codeartsThinkingVariantEntry)
+	}
+	s.thinkingVariantCache[key] = codeartsThinkingVariantEntry{
+		variant:   variant,
+		found:     found,
+		expiresAt: time.Now().Add(ttl),
+	}
+	s.thinkingVariantMu.Unlock()
 }
 
 // codeartsThinkingEnabled 判断 OpenAI 兼容请求体是否以「思考开关」形式启用了思考。

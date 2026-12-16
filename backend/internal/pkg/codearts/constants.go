@@ -25,6 +25,8 @@ const (
 	ChatPath = "/api/v2/chat/completions"
 	// BuiltinModelsPath 返回上游可用模型清单（需要 Agent-Type: PromptCenter）。
 	BuiltinModelsPath = "/v1/model/builtin"
+	// ThinkingVariantsPath 返回各模型支持的思考强度档位（POST，Agent-Type: PromptCenter）。
+	ThinkingVariantsPath = "/v1/model/thinking-variants"
 
 	// AppID 是客户端产品标识头 App-Id 的值。
 	AppID = "CodeAgent3.0"

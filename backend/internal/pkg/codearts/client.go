@@ -373,6 +373,52 @@ func (c *Client) FetchBuiltinModels(ctx context.Context, sess *Session) ([]Built
 	return out.BuiltinModels, nil
 }
 
+// ThinkingVariant 描述某模型支持的思考强度（reasoning_effort）档位与默认档位。
+type ThinkingVariant struct {
+	Strengths       []string `json:"strengths"`
+	DefaultStrength string   `json:"default_strength"`
+}
+
+// FetchThinkingVariants 查询各模型支持的思考强度档位（POST /v1/model/thinking-variants，
+// 需要 Agent-Type: PromptCenter）。返回 key 为 model_id 的映射；strengths 为空表示
+// 该模型不支持思考强度调节。
+func (c *Client) FetchThinkingVariants(ctx context.Context, sess *Session, modelNames []string) (map[string]ThinkingVariant, error) {
+	if len(modelNames) == 0 {
+		return map[string]ThinkingVariant{}, nil
+	}
+	payload, err := json.Marshal(map[string]any{"model_names": modelNames})
+	if err != nil {
+		return nil, err
+	}
+	h := BaseHeaders()
+	h["Agent-Type"] = "PromptCenter"
+	resp, err := c.Do(ctx, sess, http.MethodPost, SnapHost, ThinkingVariantsPath, payload, h)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, &RequestError{Err: fmt.Errorf("read thinking variants: %w", err)}
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, &UpstreamError{Status: resp.StatusCode, Message: truncate(string(raw), 300)}
+	}
+	if err := DetectBusinessError(raw); err != nil {
+		return nil, err
+	}
+	var out struct {
+		Variants map[string]ThinkingVariant `json:"variants"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("parse thinking variants: %w", err)
+	}
+	if out.Variants == nil {
+		out.Variants = map[string]ThinkingVariant{}
+	}
+	return out.Variants, nil
+}
+
 // Probe 用最小请求探测凭据是否可用，返回上游原始响应文本。
 func (c *Client) Probe(ctx context.Context, sess *Session, model string) (string, error) {
 	if strings.TrimSpace(model) == "" {
