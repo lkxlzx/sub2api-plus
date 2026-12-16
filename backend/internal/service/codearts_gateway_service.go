@@ -14,6 +14,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/codearts"
 	"github.com/gin-gonic/gin"
+	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 )
 
@@ -450,10 +451,9 @@ func (s *CodeArtsGatewayService) ForwardAsChatCompletions(ctx context.Context, c
 	if err != nil {
 		return nil, fmt.Errorf("rewrite model: %w", err)
 	}
-	// 推理强度：与通用 CC 转发一致，从请求体解析（reasoning_effort / reasoning.effort），
-	// 并在仅带 thinking 开关时补默认 effort，写入 ForwardResult 供 usage_log 记录。
-	reasoningEffort := extractCCReasoningEffortFromBody(forwardBody, mappedModel)
-	reasoningEffort = ApplyThinkingEnabledFallback(reasoningEffort, forwardBody, mappedModel)
+	// 推理强度：归一化为 CodeArts 上游认识的顶层 reasoning_effort（参考实现 outlet
+	// 白名单只透传 reasoning_effort，不认 reasoning / thinking / enable_thinking）。
+	forwardBody, reasoningEffort := codeartsApplyReasoningEffort(forwardBody, mappedModel)
 
 	// 按需续期：STS 临近/已过期时先刷新。
 	s.ensureCodeArtsFresh(ctx, account, false)
@@ -753,4 +753,65 @@ func mergeCodeArtsCCUsage(base ClaudeUsage, payload []byte) ClaudeUsage {
 		base.OutputTokens = probe.Usage.CompletionTokens
 	}
 	return base
+}
+
+// codeartsApplyReasoningEffort 把客户端常见的「思考强度」写法统一为 CodeArts 上游
+// 唯一认识的顶层 reasoning_effort 字段（参考实现 outlet 白名单只透传 reasoning_effort，
+// 不认 reasoning / thinking / enable_thinking）：
+//   - reasoning_effort / reasoning.effort：显式档位，规范化后写回顶层 reasoning_effort；
+//   - thinking.type=enabled/adaptive、enable_thinking=true、thinking_budget>0：补档位，
+//     优先取通用默认档位逻辑，缺失时（如 deepseek 家族）退 "high"，确保开关真的生效；
+//   - thinking.type=disabled、enable_thinking=false：写 reasoning_effort=none。
+//
+// 返回改写后的请求体与最终生效的强度值（nil 表示请求未指定、也推导不出档位）。
+func codeartsApplyReasoningEffort(body []byte, mappedModel string) ([]byte, *string) {
+	effort := extractCCReasoningEffortFromBody(body, mappedModel)
+	if effort == nil {
+		effort = ApplyThinkingEnabledFallback(nil, body, mappedModel)
+		if effort == nil && codeartsThinkingEnabled(body) {
+			high := "high"
+			effort = &high
+		}
+	}
+	if effort == nil && codeartsThinkingDisabled(body) {
+		none := "none"
+		effort = &none
+	}
+	if effort == nil {
+		return body, nil
+	}
+	if strings.TrimSpace(gjson.GetBytes(body, "reasoning_effort").String()) == *effort {
+		return body, effort
+	}
+	updated, err := sjson.SetBytes(body, "reasoning_effort", *effort)
+	if err != nil {
+		return body, effort
+	}
+	return updated, effort
+}
+
+// codeartsThinkingEnabled 判断 OpenAI 兼容请求体是否以「思考开关」形式启用了思考。
+func codeartsThinkingEnabled(body []byte) bool {
+	switch strings.ToLower(strings.TrimSpace(gjson.GetBytes(body, "thinking.type").String())) {
+	case "enabled", "adaptive":
+		return true
+	}
+	if v := gjson.GetBytes(body, "enable_thinking"); v.Exists() && v.Bool() {
+		return true
+	}
+	if b := gjson.GetBytes(body, "thinking_budget"); b.Exists() && b.Int() > 0 {
+		return true
+	}
+	return false
+}
+
+// codeartsThinkingDisabled 判断 OpenAI 兼容请求体是否显式关闭了思考。
+func codeartsThinkingDisabled(body []byte) bool {
+	if strings.EqualFold(strings.TrimSpace(gjson.GetBytes(body, "thinking.type").String()), "disabled") {
+		return true
+	}
+	if v := gjson.GetBytes(body, "enable_thinking"); v.Exists() && v.Type != gjson.Null && !v.Bool() {
+		return true
+	}
+	return false
 }
